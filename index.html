@@ -1044,7 +1044,7 @@ const SKEY = 'highbird_scores_v1';
 const skey = () => level === 2 ? 'highbird_scores_l2' : SKEY;
 function getScores() { try { return JSON.parse(LS.getItem(skey())) || []; } catch (e) { return []; } }
 // Namensfilter: keine Fluchwörter (Deutsch, Schweizerdeutsch, Englisch); erkennt auch 1→i, 0→o, 3→e, 4/@→a, 5/$→s, 7→t
-const BAD_WORDS = ['arschloch', 'arsch', 'ficken', 'ficker', 'fick', 'figg', 'fotze', 'hurensohn', 'huere', 'hure', 'nutte', 'wichser', 'wixer', 'wixxer', 'schlampe', 'missgeburt', 'spasti', 'spast', 'schwuchtel', 'neger', 'nazi', 'hitler', 'kanake', 'scheiss', 'scheis', 'pisser', 'bastard', 'sauhund', 'seckel', 'saftsack', 'mongo', 'vollidiot', 'penis', 'vagina', 'muschi', 'titten',
+const BAD_WORDS = ['buxsingot', 'buxenfick', 'buxen', 'buxs', 'arschloch', 'arsch', 'ficken', 'ficker', 'fick', 'figg', 'fotze', 'hurensohn', 'huere', 'hure', 'nutte', 'wichser', 'wixer', 'wixxer', 'schlampe', 'missgeburt', 'spasti', 'spast', 'schwuchtel', 'neger', 'nazi', 'hitler', 'kanake', 'scheiss', 'scheis', 'pisser', 'bastard', 'sauhund', 'seckel', 'saftsack', 'mongo', 'vollidiot', 'penis', 'vagina', 'muschi', 'titten',
   'fuck', 'fuk', 'shit', 'bitch', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'asshole', 'nigger', 'nigga', 'retard', 'wanker', 'porn', 'motherf', 'faggot'];
 const LEET = { '0': 'o', '1': 'i', '!': 'i', '|': 'i', '3': 'e', '4': 'a', '@': 'a', '5': 's', '$': 's', '7': 't', 'ß': 'ss', 'ä': 'a', 'ö': 'o', 'ü': 'u', 'é': 'e', 'è': 'e', 'à': 'a' };
 function badSpans(name) {
@@ -1062,8 +1062,8 @@ function badSpans(name) {
 const isBadName = n => badSpans(n).length > 0;
 function maskName(n) {
   const sp = badSpans(n); if (!sp.length) return n;
-  const ch = [...n]; for (const [a, b] of sp) for (let i = a + 1; i <= b; i++) if (ch[i] !== ' ') ch[i] = '✱';
-  return ch.join('');
+  // ganzer Name unkenntlich, nur der erste Buchstabe bleibt
+  return [...n].map((c, i) => i === 0 || c === ' ' ? c : '✱').join('');
 }
 // Pro Spielername nur das beste Ergebnis (Gross-/Kleinschreibung egal); Liste muss nach Punkten absteigend sortiert sein
 function bestPerName(list) { const seen = new Set(); return (list || []).filter(x => { const k = (x.name || '').trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
