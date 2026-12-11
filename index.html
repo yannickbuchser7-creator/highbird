@@ -81,6 +81,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
 .si{display:flex;justify-content:space-between;font-size:14px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.07)}
 .si:last-child{border:none}
 .si em{opacity:.55;font-style:normal;font-size:12px;margin-left:6px}
+.si{align-items:center}
+.si .sl{display:flex;align-items:center;gap:6px;min-width:0}
+.si .chr{flex:none;width:62px;height:40px;border-radius:9px;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-size:15px;opacity:.9}
+.si .chr.nochr{opacity:.35}
+.si .ct{display:flex;flex-direction:column;align-items:flex-start;text-align:left;line-height:1.15;min-width:0}
+.si .ct small{font-size:10.5px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #overReason{font-size:18px;color:#ffb3c1;margin-bottom:4px}
 #finalPts{font-size:56px;font-weight:800;text-shadow:0 0 24px rgba(255,210,140,.5)}
 #overStats{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:10px 0;font-size:14px}
@@ -987,14 +993,17 @@ let onlineTop = null, onlineState = 'aus';
 async function loadOnlineTop() {
   if (!isOnline()) { onlineState = 'aus'; return; }
   onlineState = 'lädt'; renderScores();
-  try { onlineTop = bestPerName(await sb('scores?select=id,name,pts,dist,zone,bird&order=pts.desc&limit=500')).slice(0, 25); onlineState = 'ok'; }
+  try { let rows; try { rows = await sb('scores?select=id,name,pts,dist,zone,bird,skin,wear&order=pts.desc&limit=500'); } catch (e) { rows = await sb('scores?select=id,name,pts,dist,zone,bird&order=pts.desc&limit=500'); }
+    onlineTop = bestPerName(rows).slice(0, 25); onlineState = 'ok'; }
   catch (e) { onlineState = 'fehler'; }
   renderScores();
 }
 async function submitOnline(run, name) {
   if (!isOnline() || !name || isBadName(name)) return;
   try {
-    await sb('scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ name, pts: run.pts, dist: run.dist, zone: run.zone, bird: run.bird, ghost: run.ghost }) });
+    const row = { name, pts: run.pts, dist: run.dist, zone: run.zone, bird: run.bird, ghost: run.ghost };
+    try { await sb('scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...row, skin: run.skin || null, wear: run.wear || null }) }); }
+    catch (e) { await sb('scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) }); }
     loadOnlineTop();
   } catch (e) { floatMsg('Online-Eintrag fehlgeschlagen – bitte später nochmal'); }
 }
@@ -1068,15 +1077,37 @@ function maskName(n) {
 // Pro Spielername nur das beste Ergebnis (Gross-/Kleinschreibung egal); Liste muss nach Punkten absteigend sortiert sein
 function bestPerName(list) { const seen = new Set(); return (list || []).filter(x => { const k = (x.name || '').trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
 function cleanName(n) { return (n || '').replace(/[^A-Za-z0-9ÄÖÜäöüéèà _-]/g, '').trim().slice(0, 12); }
-function saveScore(name, pts, dist, zone) {
+function saveScore(name, pts, dist, zone, ch) {
   name = cleanName(name); if (!name || isBadName(name)) return;
-  let sc = getScores(); sc.push({ name, pts, dist, zone }); sc.sort((a, b) => b.pts - a.pts); sc = bestPerName(sc);
+  let sc = getScores(); sc.push({ name, pts, dist, zone, ...(ch || {}) }); sc.sort((a, b) => b.pts - a.pts); sc = bestPerName(sc);
   LS.setItem(skey(), JSON.stringify(sc.slice(0, 30))); LS.setItem('highbird_name', name);
 }
 function bestPts() { const s = getScores(); return s.length ? s[0].pts : 0; }
-function scoreRow(i, name, zone, pts, onClick, isSel) {
+// Figur eines Eintrags (Flugtier + Skin + Kleidung) als Mini-Bild, zwischengespeichert
+const charCache = new Map();
+function wearFrom(w) { const o = {}; for (const [sl] of SLOTS) o[sl] = (w && CLOTHES.find(c => c.id === w[sl])) || null; return o; }
+function charInfo(s) {
+  const def = BIRDS.find(b => b.id === s.bird) || null; if (!def) return null;
+  const skin = SKINS.find(k => k.id === s.skin) || SKINS[0], wear = wearFrom(s.wear);
+  const items = SLOTS.map(([sl]) => wear[sl]).filter(Boolean);
+  let desc = def.name + (skin !== SKINS[0] ? ' · ' + skin.name : '');
+  if (items.length) desc += ' · ' + items.map(c => c.name).join(', ');
+  return { def, skin, wear, desc, key: def.id + '|' + skin.id + '|' + items.map(c => c.id).join(',') };
+}
+function charImg(ci) {
+  let c = charCache.get(ci.key);
+  if (!c) { c = previewCanvas(ci.def, ci.skin, ci.wear, 62, 40, ci.def.kind === 'dragon' ? 1.5 : ci.def.kind === 'slider' ? 1.9 : 2.3); charCache.set(ci.key, c); }
+  const img = document.createElement('img'); img.className = 'chr'; img.src = c.toDataURL(); img.alt = ci.def.name; img.title = ci.desc; return img;
+}
+function scoreRow(i, name, zone, pts, onClick, isSel, s) {
   const d = document.createElement('div'); d.className = 'si' + (onClick ? ' click' : '') + (isSel ? ' gsel' : '');
-  const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + maskName(name); const em = document.createElement('em'); em.textContent = zone || ''; l.appendChild(em);
+  const ci = s && charInfo(s);
+  const l = document.createElement('span'); l.className = 'sl';
+  const t = document.createElement('span'); t.className = 'ct';
+  const top = document.createElement('span'); top.textContent = (i + 1) + '. ' + maskName(name); const em = document.createElement('em'); em.textContent = zone || ''; top.appendChild(em); t.appendChild(top);
+  if (ci) { l.appendChild(charImg(ci)); const sm = document.createElement('small'); sm.textContent = ci.desc; t.appendChild(sm); }
+  else if (s) { const q = document.createElement('span'); q.className = 'chr nochr'; q.textContent = '?'; l.appendChild(q); }
+  l.appendChild(t);
   const r = document.createElement('span'); r.textContent = fmt(pts) + (onClick ? ' 👻' : '');
   d.append(l, r); if (onClick) d.addEventListener('click', onClick); return d;
 }
@@ -1088,13 +1119,13 @@ function renderScores() {
     h1.textContent = onl ? (onlineState === 'ok' ? '🌍 ONLINE-BESTENLISTE' : onlineState === 'lädt' ? '🌍 ONLINE – lädt …' : '🌍 ONLINE – nicht erreichbar') : (level === 2 ? '🌑 SCHATTENREICH (dieses Gerät)' : '📱 BESTENLISTE (nur dieses Gerät)');
     box.appendChild(h1);
     if (onl && onlineTop) {
-      onlineTop.slice(0, full ? 25 : 7).forEach((s, i) => box.appendChild(scoreRow(i, s.name, s.zone, s.pts, full ? () => pickOnlineGhost(s) : null)));
+      onlineTop.slice(0, full ? 25 : 7).forEach((s, i) => box.appendChild(scoreRow(i, s.name, s.zone, s.pts, full ? () => pickOnlineGhost(s) : null, false, s)));
       if (!onlineTop.length) { const e = document.createElement('div'); e.className = 'si'; e.textContent = 'Noch keine Einträge – sei der Erste!'; box.appendChild(e); }
       if (!full) continue;
       const h2 = document.createElement('div'); h2.className = 'sh'; h2.style.marginTop = '8px'; h2.textContent = '📱 AUF DIESEM GERÄT'; box.appendChild(h2);
     }
     if (!local.length) { const e = document.createElement('div'); e.className = 'si'; e.style.justifyContent = 'center'; e.style.opacity = .6; e.textContent = 'Noch keine Rekorde'; box.appendChild(e); }
-    local.forEach((s, i) => box.appendChild(scoreRow(i, s.name, s.zone, s.pts, (full && i === 0 && lg) ? () => { setGhost(lg); floatMsg('👻 Du fliegst gegen deinen eigenen Rekord'); } : null)));
+    local.forEach((s, i) => box.appendChild(scoreRow(i, s.name, s.zone, s.pts, (full && i === 0 && lg) ? () => { setGhost(lg); floatMsg('👻 Du fliegst gegen deinen eigenen Rekord'); } : null, false, s)));
     if (full && level === 1) {
       const g = document.createElement('div'); g.className = 'ghinfo';
       g.textContent = ghostSel ? `👻 Aktiver Geist: ${ghostSel.name} (${fmt(ghostSel.pts || 0)}) – tippe hier, um ihn auszuschalten` : '👻 Tippe auf einen Eintrag mit 👻, um gegen diesen Geist zu fliegen';
@@ -1864,7 +1895,7 @@ function showOver() {
   if (level === 2 && dist > (save.l2best || 0)) save.l2best = Math.min(dist, L2_LEN / UNIT);
   save.coins += earned; persist();
   const m = zoneMix(bird.x), zi = m.zi + (m.t > .5 ? 1 : 0);
-  lastRun = { level, pts, dist, zone: (level === 2 ? '🌑 ' : '') + ZONES[zmod(zi)].name, saved: false, bird: runBird.id, ghost: ghostRec.slice() };
+  lastRun = { level, pts, dist, zone: (level === 2 ? '🌑 ' : '') + ZONES[zmod(zi)].name, saved: false, bird: runBird.id, skin: save.skin || null, wear: { ...save.wear }, ghost: ghostRec.slice() };
   if (level === 1 && pts > bestPts()) try { LS.setItem('highbird_ghost', JSON.stringify({ name: 'Dein Rekord', bird: runBird.id, pts, path: lastRun.ghost })); } catch (e) { }
   const isRec = pts > bestPts();
   $('overReason').textContent = won ? '🏆 Schattenreich bezwungen! Der goldene Super-Slider gehört dir' : level === 2 ? 'Das Schattenreich hat dich verschluckt' : 'Der Sturm hat dich eingeholt';
@@ -1887,7 +1918,7 @@ function saveRunManual() {
   const b = $('saveBtn'); b.textContent = '✓ Gespeichert'; b.classList.add('done'); b.disabled = true;
   floatMsg(isOnline() && lastRun.level === 1 ? '🌍 Rekord gespeichert – erscheint in der Online-Bestenliste' : '💾 Rekord auf diesem Gerät gespeichert');
 }
-function saveRun() { if (lastRun && !lastRun.saved) { const nm = cleanName($('nick').value); saveScore(nm, lastRun.pts, lastRun.dist, lastRun.zone); lastRun.saved = true; if (nm && lastRun.level === 1) submitOnline(lastRun, nm); renderScores(); } }
+function saveRun() { if (lastRun && !lastRun.saved) { const nm = cleanName($('nick').value); saveScore(nm, lastRun.pts, lastRun.dist, lastRun.zone, { bird: lastRun.bird, skin: lastRun.skin, wear: lastRun.wear }); lastRun.saved = true; if (nm && lastRun.level === 1) submitOnline(lastRun, nm); renderScores(); } }
 function toMenu() {
   state = 'menu'; setLevel(1); resetWorld(); rtime = 0;
   $('hud').classList.remove('on'); $('overlay').classList.remove('hidden');
