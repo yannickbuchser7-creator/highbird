@@ -992,7 +992,7 @@ async function loadOnlineTop() {
   renderScores();
 }
 async function submitOnline(run, name) {
-  if (!isOnline() || !name) return;
+  if (!isOnline() || !name || isBadName(name)) return;
   try {
     await sb('scores', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ name, pts: run.pts, dist: run.dist, zone: run.zone, bird: run.bird, ghost: run.ghost }) });
     loadOnlineTop();
@@ -1008,7 +1008,7 @@ function setGhost(gh) { ghostSel = gh; try { LS.setItem('highbird_ghost_sel', gh
 try { const v = LS.getItem('highbird_ghost_sel'); if (v) ghostSel = JSON.parse(v); } catch (e) { }
 async function pickOnlineGhost(row) {
   floatMsg('Lade Geist von ' + row.name + ' …');
-  try { const r = await sb('scores?select=name,bird,ghost,pts&id=eq.' + encodeURIComponent(row.id)); if (r && r[0] && r[0].ghost) { setGhost({ name: r[0].name, bird: r[0].bird, pts: r[0].pts, path: r[0].ghost }); floatMsg('👻 Du fliegst jetzt gegen ' + r[0].name); renderScores(); } else floatMsg('Für diesen Eintrag gibt es keinen Geist'); }
+  try { const r = await sb('scores?select=name,bird,ghost,pts&id=eq.' + encodeURIComponent(row.id)); if (r && r[0] && r[0].ghost) { setGhost({ name: maskName(r[0].name), bird: r[0].bird, pts: r[0].pts, path: r[0].ghost }); floatMsg('👻 Du fliegst jetzt gegen ' + r[0].name); renderScores(); } else floatMsg('Für diesen Eintrag gibt es keinen Geist'); }
   catch (e) { floatMsg('Geist konnte nicht geladen werden'); }
 }
 function ghostPos(t) {
@@ -1043,18 +1043,40 @@ function drawGhost() {
 const SKEY = 'highbird_scores_v1';
 const skey = () => level === 2 ? 'highbird_scores_l2' : SKEY;
 function getScores() { try { return JSON.parse(LS.getItem(skey())) || []; } catch (e) { return []; } }
+// Namensfilter: keine Fluchwörter (Deutsch, Schweizerdeutsch, Englisch); erkennt auch 1→i, 0→o, 3→e, 4/@→a, 5/$→s, 7→t
+const BAD_WORDS = ['arschloch', 'arsch', 'ficken', 'ficker', 'fick', 'figg', 'fotze', 'hurensohn', 'huere', 'hure', 'nutte', 'wichser', 'wixer', 'wixxer', 'schlampe', 'missgeburt', 'spasti', 'spast', 'schwuchtel', 'neger', 'nazi', 'hitler', 'kanake', 'scheiss', 'scheis', 'pisser', 'bastard', 'sauhund', 'seckel', 'saftsack', 'mongo', 'vollidiot', 'penis', 'vagina', 'muschi', 'titten',
+  'fuck', 'fuk', 'shit', 'bitch', 'cunt', 'dick', 'pussy', 'whore', 'slut', 'asshole', 'nigger', 'nigga', 'retard', 'wanker', 'porn', 'motherf', 'faggot'];
+const LEET = { '0': 'o', '1': 'i', '!': 'i', '|': 'i', '3': 'e', '4': 'a', '@': 'a', '5': 's', '$': 's', '7': 't', 'ß': 'ss', 'ä': 'a', 'ö': 'o', 'ü': 'u', 'é': 'e', 'è': 'e', 'à': 'a' };
+function badSpans(name) {
+  // nur Buchstaben vergleichen, Leerzeichen/Striche überspringen; Positionen fürs Unkenntlichmachen merken
+  let norm = '', map = [];
+  [...(name || '')].forEach((ch, i) => { const l = ch.toLowerCase(), r = LEET[l] || l; if (/[a-z]/.test(r)) for (const c of r) { norm += c; map.push(i); } });
+  const sq = norm.replace(/(.)\1+/g, '$1'); // auch «fuuuck»
+  const spans = [];
+  for (const w of BAD_WORDS) {
+    let k = norm.indexOf(w); while (k >= 0) { spans.push([map[k], map[k + w.length - 1]]); k = norm.indexOf(w, k + 1); }
+    if (!spans.length && sq.includes(w.replace(/(.)\1+/g, '$1'))) spans.push([map[0], map[map.length - 1]]);
+  }
+  return spans;
+}
+const isBadName = n => badSpans(n).length > 0;
+function maskName(n) {
+  const sp = badSpans(n); if (!sp.length) return n;
+  const ch = [...n]; for (const [a, b] of sp) for (let i = a + 1; i <= b; i++) if (ch[i] !== ' ') ch[i] = '✱';
+  return ch.join('');
+}
 // Pro Spielername nur das beste Ergebnis (Gross-/Kleinschreibung egal); Liste muss nach Punkten absteigend sortiert sein
 function bestPerName(list) { const seen = new Set(); return (list || []).filter(x => { const k = (x.name || '').trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
 function cleanName(n) { return (n || '').replace(/[^A-Za-z0-9ÄÖÜäöüéèà _-]/g, '').trim().slice(0, 12); }
 function saveScore(name, pts, dist, zone) {
-  name = cleanName(name); if (!name) return;
+  name = cleanName(name); if (!name || isBadName(name)) return;
   let sc = getScores(); sc.push({ name, pts, dist, zone }); sc.sort((a, b) => b.pts - a.pts); sc = bestPerName(sc);
   LS.setItem(skey(), JSON.stringify(sc.slice(0, 30))); LS.setItem('highbird_name', name);
 }
 function bestPts() { const s = getScores(); return s.length ? s[0].pts : 0; }
 function scoreRow(i, name, zone, pts, onClick, isSel) {
   const d = document.createElement('div'); d.className = 'si' + (onClick ? ' click' : '') + (isSel ? ' gsel' : '');
-  const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + name; const em = document.createElement('em'); em.textContent = zone || ''; l.appendChild(em);
+  const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + maskName(name); const em = document.createElement('em'); em.textContent = zone || ''; l.appendChild(em);
   const r = document.createElement('span'); r.textContent = fmt(pts) + (onClick ? ' 👻' : '');
   d.append(l, r); if (onClick) d.addEventListener('click', onClick); return d;
 }
@@ -1860,6 +1882,7 @@ function saveRunManual() {
   if (!lastRun || lastRun.saved) return;
   const nm = cleanName($('nick').value);
   if (!nm) { floatMsg('✏️ Bitte zuerst deinen Namen eingeben'); $('nick').focus(); return; }
+  if (isBadName(nm)) { floatMsg('🚫 Dieser Name ist nicht erlaubt – bitte wähle einen anderen'); $('nick').select(); return; }
   saveRun();
   const b = $('saveBtn'); b.textContent = '✓ Gespeichert'; b.classList.add('done'); b.disabled = true;
   floatMsg(isOnline() && lastRun.level === 1 ? '🌍 Rekord gespeichert – erscheint in der Online-Bestenliste' : '💾 Rekord auf diesem Gerät gespeichert');
