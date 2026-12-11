@@ -1,0 +1,16 @@
+{
+  "name": "HighBird",
+  "short_name": "HighBird",
+  "description": "Gleite über endlose Hügel – so weit dich der Wind trägt.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1b2440",
+  "theme_color": "#1b2440",
+  "lang": "de-CH",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

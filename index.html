@@ -87,7 +87,10 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
 #overStats div{background:rgba(255,255,255,.07);border-radius:10px;padding:6px}
 #overStats b{display:block;font-size:18px}
 #newRec{color:#ffe08a;font-weight:700;margin-bottom:6px}
-.name{margin:8px 0}
+.name{margin:8px 0;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+#saveBtn{padding:9px 16px;border-radius:12px;border:none;font:700 16px system-ui,sans-serif;color:#1b2440;background:linear-gradient(90deg,#ffe08a,#ffb347);cursor:pointer;box-shadow:0 4px 14px rgba(255,190,90,.4)}
+#saveBtn.done{background:#4caf7a;color:#fff;box-shadow:none;cursor:default}
+#saveBtn:active{transform:scale(.96)}
 .name label{font-size:13px;opacity:.8;margin-right:8px}
 #nick{width:170px;padding:8px;text-align:center;font-size:20px;letter-spacing:1px;border-radius:10px;border:2px solid rgba(255,255,255,.4);background:rgba(255,255,255,.1);color:#fff;-webkit-user-select:text;user-select:text}
 .coinbal{display:inline-block;font-size:18px;font-weight:700;background:rgba(255,210,90,.15);border:1px solid rgba(255,210,90,.4);border-radius:20px;padding:4px 14px;margin:4px}
@@ -248,7 +251,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
       <div id="overStats"></div>
     </div>
     <div>
-      <div class="name"><label for="nick">Dein Name</label><input id="nick" maxlength="12" autocomplete="off" placeholder="Name"></div>
+      <div class="name"><label for="nick">Dein Name</label><input id="nick" maxlength="12" autocomplete="off" placeholder="Name"><button id="saveBtn">💾 Rekord speichern</button></div>
       <button class="btn" id="againBtn">↻ Nochmal fliegen</button><br>
       <button class="btn2" id="shopBtn2">🛒 Shop</button><button class="btn2" id="menuBtn">Menü</button>
       <div class="scores"><div class="sh">BESTENLISTE</div><div id="scoreList2"></div></div>
@@ -1845,10 +1848,19 @@ function showOver() {
   $('newRec').classList.toggle('hidden', !isRec);
   $('overStats').innerHTML = `<div><b>${dist.toLocaleString('de-CH')} m</b>Strecke</div><div><b>${ZONES[zmod(zi)].name}</b>${level === 2 ? 'Schattenreich · ' + Math.min(100, Math.floor(dist / 300)) + ' % bis zum Ziel' : 'Zone ' + (zi + 1)}</div><div><b>${perfects}</b>Perfekte Landungen</div><div><b>🪙 +${earned}</b>Münzen (${gemCount} gesammelt + ${distBonus} Streckenbonus)</div><div><b>${level === 2 ? '🌑 ' + fmt(save.l2best || 0) + ' m' : '🚀 ' + rocketsUsed}</b>${level === 2 ? 'Bester Flug im Schattenreich' : 'Raketen gezündet'}</div><div><b>🪙 ${fmt(save.coins)}</b>Kontostand</div>`;
   $('nick').value = LS.getItem('highbird_name') || '';
+  { const b = $('saveBtn'); b.textContent = '💾 Rekord speichern'; b.classList.remove('done'); b.disabled = false; }
   renderScores();
   $('hud').classList.remove('on');
   $('overlay').classList.remove('hidden'); $('overPanel').classList.remove('hidden');
   if (won) setTimeout(() => floatMsg('✨ Goldener Super-Slider freigeschaltet – wähle ihn im Shop!'), 600);
+}
+function saveRunManual() {
+  if (!lastRun || lastRun.saved) return;
+  const nm = cleanName($('nick').value);
+  if (!nm) { floatMsg('✏️ Bitte zuerst deinen Namen eingeben'); $('nick').focus(); return; }
+  saveRun();
+  const b = $('saveBtn'); b.textContent = '✓ Gespeichert'; b.classList.add('done'); b.disabled = true;
+  floatMsg(isOnline() && lastRun.level === 1 ? '🌍 Rekord gespeichert – erscheint in der Online-Bestenliste' : '💾 Rekord auf diesem Gerät gespeichert');
 }
 function saveRun() { if (lastRun && !lastRun.saved) { const nm = cleanName($('nick').value); saveScore(nm, lastRun.pts, lastRun.dist, lastRun.zone); lastRun.saved = true; if (nm && lastRun.level === 1) submitOnline(lastRun, nm); renderScores(); } }
 function toMenu() {
@@ -1866,7 +1878,7 @@ const up = () => { holding = false; };
 cv.addEventListener('pointerdown', down); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', up);
 cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 window.addEventListener('keydown', e => {
-  if (e.target && e.target.id === 'nick') { if (e.code === 'Enter') { saveRun(); startGame(); } return; }
+  if (e.target && e.target.id === 'nick') { if (e.code === 'Enter') saveRunManual(); return; }
   if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); if (state === 'play') holding = true; else if (!e.repeat && (state === 'menu' || state === 'over')) { if (state === 'over') saveRun(); startGame(); } }
   if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') useTalent();
   if (e.code === 'KeyP' || e.code === 'Escape') state === 'play' ? pause() : resume();
@@ -2043,6 +2055,7 @@ function drawShowcase() {
 updateShowcase();
 loadOnlineTop();
 
+$('saveBtn').addEventListener('click', saveRunManual);
 $('againBtn').addEventListener('click', () => { saveRun(); startGame(); });
 $('menuBtn').addEventListener('click', () => { saveRun(); toMenu(); });
 $('pauseBtn').addEventListener('click', pause);
