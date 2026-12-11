@@ -987,7 +987,7 @@ let onlineTop = null, onlineState = 'aus';
 async function loadOnlineTop() {
   if (!isOnline()) { onlineState = 'aus'; return; }
   onlineState = 'lädt'; renderScores();
-  try { onlineTop = await sb('scores?select=id,name,pts,dist,zone,bird&order=pts.desc&limit=25'); onlineState = 'ok'; }
+  try { onlineTop = bestPerName(await sb('scores?select=id,name,pts,dist,zone,bird&order=pts.desc&limit=500')).slice(0, 25); onlineState = 'ok'; }
   catch (e) { onlineState = 'fehler'; }
   renderScores();
 }
@@ -1043,10 +1043,12 @@ function drawGhost() {
 const SKEY = 'highbird_scores_v1';
 const skey = () => level === 2 ? 'highbird_scores_l2' : SKEY;
 function getScores() { try { return JSON.parse(LS.getItem(skey())) || []; } catch (e) { return []; } }
+// Pro Spielername nur das beste Ergebnis (Gross-/Kleinschreibung egal); Liste muss nach Punkten absteigend sortiert sein
+function bestPerName(list) { const seen = new Set(); return (list || []).filter(x => { const k = (x.name || '').trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); }
 function cleanName(n) { return (n || '').replace(/[^A-Za-z0-9ÄÖÜäöüéèà _-]/g, '').trim().slice(0, 12); }
 function saveScore(name, pts, dist, zone) {
   name = cleanName(name); if (!name) return;
-  const sc = getScores(); sc.push({ name, pts, dist, zone }); sc.sort((a, b) => b.pts - a.pts);
+  let sc = getScores(); sc.push({ name, pts, dist, zone }); sc.sort((a, b) => b.pts - a.pts); sc = bestPerName(sc);
   LS.setItem(skey(), JSON.stringify(sc.slice(0, 30))); LS.setItem('highbird_name', name);
 }
 function bestPts() { const s = getScores(); return s.length ? s[0].pts : 0; }
@@ -1057,7 +1059,7 @@ function scoreRow(i, name, zone, pts, onClick, isSel) {
   d.append(l, r); if (onClick) d.addEventListener('click', onClick); return d;
 }
 function renderScores() {
-  const local = getScores().slice(0, 7), lg = level === 1 ? loadLocalGhost() : null, onl = isOnline() && level === 1 && onlineState !== 'fehler';
+  const local = bestPerName(getScores()).slice(0, 7), lg = level === 1 ? loadLocalGhost() : null, onl = isOnline() && level === 1 && onlineState !== 'fehler';
   for (const id of ['scoreList1', 'scoreList2']) {
     const box = $(id); box.innerHTML = ''; const full = id === 'scoreList1';
     const h1 = document.createElement('div'); h1.className = 'sh';
