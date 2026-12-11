@@ -702,11 +702,13 @@ const TALENTS = [
   { id: 'magnet', icon: '🧲', name: 'Goldmagnet', desc: 'Zieht 10 s lang Münzen an', cd: 30 },
   { id: 'feder', icon: '🪶', name: 'Federleicht', desc: 'Gleitet 8 s lang viel weiter', cd: 35 },
 ];
-const curTalent = () => TALENTS.find(t => t.id === save.talent) || null;
+const TALENT_USES = 2; // Einsätze pro Kauf
+const tLeft = id => (save.tuses && save.tuses[id]) || 0;
+const curTalent = () => (tLeft(save.talent) > 0 && TALENTS.find(t => t.id === save.talent)) || null;
 const SAVE_KEY = 'highbird_save_v1';
 function loadSave() {
-  const def = { coins: 0, birds: ['swallow'], skins: ['natur'], bird: 'swallow', skin: 'natur', clothes: [], talents: [], talent: null, l2: false, l2best: 0, wear: { cap: null, glasses: null, shirt: null, pants: null } };
-  try { const v = JSON.parse(LS.getItem(SAVE_KEY)); if (v) { const r = Object.assign(def, v); r.wear = Object.assign({ cap: null, glasses: null, shirt: null, pants: null }, v.wear || {}); r.clothes = v.clothes || []; r.talents = v.talents || []; return r; } } catch (e) { }
+  const def = { coins: 0, birds: ['swallow'], skins: ['natur'], bird: 'swallow', skin: 'natur', clothes: [], talents: [], tuses: {}, talent: null, l2: false, l2best: 0, wear: { cap: null, glasses: null, shirt: null, pants: null } };
+  try { const v = JSON.parse(LS.getItem(SAVE_KEY)); if (v) { const r = Object.assign(def, v); r.wear = Object.assign({ cap: null, glasses: null, shirt: null, pants: null }, v.wear || {}); r.clothes = v.clothes || []; r.talents = v.talents || []; if (!v.tuses) { r.tuses = {}; for (const id of r.talents) r.tuses[id] = TALENT_USES; } return r; } } catch (e) { }
   return def;
 }
 let save = loadSave();
@@ -1775,7 +1777,7 @@ function updateHud() {
   for (const kk in puEls) { const v = pu[kk]; puEls[kk].style.display = v > 0 ? 'flex' : 'none'; if (v > 0) puEls[kk].querySelector('i').style.width = (v / POWERS[kk].dur * 100) + '%'; }
   shieldEl.style.display = pu.shield ? 'flex' : 'none';
   $('hint').style.opacity = (state === 'play' && hintT < 5) ? 1 : 0;
-  const T = curTalent();
+  const T = curTalent() || (talentCd > 0 ? talentT : null);
   if (T) { const r = talentCd / T.cd; $('talentCd').style.background = r > 0 ? `conic-gradient(rgba(0,0,0,.6) ${r * 360}deg, transparent 0)` : 'none'; $('talentBtn').classList.toggle('ready', r === 0); }
 }
 
@@ -1878,7 +1880,7 @@ function startGame() {
   ['menuPanel', 'overPanel', 'pausePanel', 'shopPanel', 'scorePanel', 'howPanel'].forEach(id => $(id).classList.add('hidden'));
   $('hBest').textContent = 'Rekord ' + bestPts().toLocaleString('de-CH');
   updateCombo(); lastHud = {};
-  const T = curTalent(); $('talentBtn').classList.toggle('show', !!T); if (T) $('talentIco').textContent = T.icon;
+  const T = curTalent(); $('talentBtn').classList.toggle('show', !!T); if (T) { $('talentIco').textContent = T.icon; talentLabel(T); }
 }
 function die() {
   if (state !== 'play') return;
@@ -1952,10 +1954,13 @@ function renderLevels() {
 function getScoresL1() { try { return JSON.parse(LS.getItem(SKEY)) || []; } catch (e) { return []; } }
 $('lv1').addEventListener('click', () => { selLevel = 1; renderLevels(); });
 $('lv2').addEventListener('click', () => { if (!save.l2) { floatMsg("🔒 Fliege in Level 1 bis 50'000 m, dann öffnet sich das Schattenreich"); return; } selLevel = 2; renderLevels(); });
-let talentCd = 0;
+let talentCd = 0, talentT = null;
 function useTalent() {
   const T = curTalent(); if (state !== 'play' || !T || talentCd > 0) return;
-  talentCd = T.cd;
+  talentCd = T.cd; talentT = T;
+  save.tuses[T.id] = tLeft(T.id) - 1;
+  if (save.tuses[T.id] <= 0) { save.talents = save.talents.filter(x => x !== T.id); save.talent = null; setTimeout(() => floatMsg('⚡ ' + T.name + ' aufgebraucht – im Shop neu kaufen'), 900); }
+  persist(); talentLabel(T);
   if (T.id === 'turbo') { rocketT = 1.3; sfx.rocket(); }
   else if (T.id === 'sturm') { stormX -= 3000; bolts.push({ x: stormX + 100, life: 1, seed: Math.random() * 100 }); }
   else if (T.id === 'schild') pu.shield = true;
@@ -1965,6 +1970,7 @@ function useTalent() {
   if (T.id !== 'turbo') sfx.talent();
   floatText(bird.x, bird.y - 50, T.icon + ' ' + T.name + '!', '#ffe9a0'); ring(bird.x, bird.y, '#ffe9a0'); burst(bird.x, bird.y, 24, '#ffe9a0', 4); flash = .15;
 }
+function talentLabel(T) { const n = tLeft(T.id); $('talentBtn').querySelector('small').textContent = n > 0 ? 'Talent ' + n + '×' : 'leer'; if (n <= 0) setTimeout(() => $('talentBtn').classList.remove('show'), 1200); }
 $('talentBtn').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); ensureAudio(); useTalent(); });
 let shopTab = 'birds', shopFrom = 'menuPanel';
 function openShop(from, tab) {
@@ -2015,13 +2021,13 @@ function renderShop() {
     });
   } else if (shopTab === 'talents') {
     TALENTS.forEach(it => {
-      const has = save.talents.includes(it.id), active = save.talent === it.id;
+      const left = tLeft(it.id), has = left > 0, active = has && save.talent === it.id;
       const cv2 = document.createElement('div'); cv2.className = 'tico'; cv2.textContent = it.icon;
       grid.appendChild(makeCard({
-        canvas: cv2, name: it.name, active, desc: `${it.desc}<span class="ex">Einsetzbar alle ${it.cd} s · für jedes Flugtier</span>`,
+        canvas: cv2, name: it.name, active, desc: `${it.desc}<span class="ex">${TALENT_USES} Einsätze pro Kauf · alle ${it.cd} s · für jedes Flugtier</span>`,
         btnClass: active ? 'act' : has ? 'own' : (save.coins < TALENT_PRICE ? 'poor' : ''),
-        btnText: active ? '✓ Ausgerüstet' : has ? 'Ausrüsten' : '🪙 ' + fmt(TALENT_PRICE),
-        onClick: btn => { if (active) return; if (!has) { if (!buy(TALENT_PRICE, btn)) return; save.talents.push(it.id); } save.talent = it.id; persist(); renderShop(); updateShowcase(); }
+        btnText: active ? '✓ Ausgerüstet (' + left + '×)' : has ? 'Ausrüsten (' + left + '×)' : '🪙 ' + fmt(TALENT_PRICE),
+        onClick: btn => { if (active) return; if (!has) { if (!buy(TALENT_PRICE, btn)) return; if (!save.talents.includes(it.id)) save.talents.push(it.id); save.tuses[it.id] = TALENT_USES; } save.talent = it.id; persist(); renderShop(); updateShowcase(); }
       }));
     });
   } else if (shopTab === 'skins') {
@@ -2073,7 +2079,7 @@ function updateShowcase() {
   showCoins();
   $('menuBest').textContent = '🏆 ' + fmt(bestPts());
   if (ghostSel) $('scInfo').textContent += ' · 👻 ' + ghostSel.name;
-  const T = curTalent(); if (T) $('scInfo').textContent += ' · ⚡ ' + T.name;
+  const T = curTalent(); if (T) $('scInfo').textContent += ' · ⚡ ' + T.name + ' (' + tLeft(T.id) + '×)';
   renderLevels(); updatePrize();
 }
 const prizeG = $('prizeCv').getContext('2d');
