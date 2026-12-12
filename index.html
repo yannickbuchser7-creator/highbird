@@ -183,6 +183,25 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
  #overPanel{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
  #overPanel.hidden{display:none}
 }
+/* Spielerliste + Admin */
+.mb.wide{grid-column:span 2;flex-direction:row;justify-content:center;gap:8px}.mb.wide span{font-size:18px}
+#playersPanel .scores{max-height:56vh;overflow-y:auto;text-align:left}
+.pl{display:flex;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid rgba(255,255,255,.07);font-size:14px}
+.pl.click{cursor:pointer}.pl.click:hover{background:rgba(255,255,255,.05)}.pl.sel{background:rgba(255,210,90,.1)}
+.pl .chr{flex:none;width:62px;height:40px;border-radius:9px;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;opacity:.9}
+.pl .pm{flex:1;min-width:0;line-height:1.25}.pl .pm b{font-size:15px}.pl .pm small{display:block;font-size:11px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .pr{text-align:right;white-space:nowrap;font-weight:700}.pl .pr small{display:block;font-weight:400;font-size:11px;opacity:.65}
+.lvtag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:8px;padding:1px 6px;margin-left:5px;background:rgba(255,255,255,.12);vertical-align:2px}
+.lvtag.l2{background:rgba(150,110,255,.3)}.lvtag.gold{background:rgba(255,200,60,.35)}
+.adm{background:rgba(255,210,90,.08);border:1px solid rgba(255,210,90,.35);border-radius:14px;padding:10px 12px;margin:6px 0 10px;text-align:left;font-size:14px}
+.adm h4{margin:0 0 6px;font-size:15px}.adm .row2{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.adm input{font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(10,14,30,.55);color:#fff;outline:none;width:130px}
+.adm button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:14px;padding:6px 12px;font-size:14px;cursor:pointer}
+.adm button.go{background:#ffd25a;color:#222;border-color:#ffd25a;font-weight:700}
+.adm .birdpick{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0}.adm .birdpick label{background:rgba(255,255,255,.08);border-radius:10px;padding:4px 8px;font-size:13px;cursor:pointer;display:flex;gap:4px;align-items:center}
+.adm .birdpick label.own{opacity:.4;cursor:default}
+.adm .birdpick input{width:auto;padding:0;margin:0}
+.admLogin{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:8px 0}.admLogin input{font-size:16px;padding:9px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(10,14,30,.55);color:#fff;outline:none;width:190px}
 </style>
 </head>
 <body>
@@ -226,6 +245,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
           <button class="mb" id="wardrobeBtn"><span>👕</span>Kleidung</button>
           <button class="mb" id="scoreBtn"><span>🏆</span>Bestenliste</button>
           <button class="mb" id="howBtn"><span>❓</span>So geht's</button>
+          <button class="mb wide" id="playersBtn"><span>👥</span>Alle Spieler</button>
         </div>
         <div id="portraitHint">Tipp: Im Querformat siehst du mehr von der Strecke.</div>
       </div>
@@ -297,6 +317,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
       <button class="btn2" id="accSyncBtn">☁️ Jetzt speichern</button><button class="btn2" id="accLogout">Abmelden</button>
     </div>
     <button class="btn2" id="accBack">Zurück</button>
+  </div>
+
+  <div class="panel hidden" id="playersPanel">
+    <div class="logo" style="font-size:34px">Spieler</div>
+    <div class="accNote" id="plNote"></div>
+    <div id="admBox"></div>
+    <div class="scores"><div id="plList"></div></div>
+    <button class="btn2" id="plBack">Zurück</button><button class="btn2" id="admBtn">🔒 Admin</button>
   </div>
 
   <div class="panel hidden" id="pausePanel">
@@ -1080,7 +1108,7 @@ function accDirty() { if (!account) return; LS.setItem(ACC_DIRTY, '1'); clearTim
 async function accPush() {
   if (!account || accBusy) { if (account) { clearTimeout(accTimer); accTimer = setTimeout(accPush, 1500); } return; }
   accBusy = true; accState = 'sync'; renderAcc();
-  try { await rpc('hb_save', { p_token: account.token, p_save: packCloud() }); LS.removeItem(ACC_DIRTY); accState = 'ok'; }
+  try { const r = await rpc('hb_save', { p_token: account.token, p_save: packCloud() }); LS.removeItem(ACC_DIRTY); accState = 'ok'; applyGifts(r && r.gifts); }
   catch (e) { if (e.code === 'NO_SESSION') { accDrop(); floatMsg('👤 ' + ACC_ERR.NO_SESSION); } else accState = 'offline'; }
   accBusy = false; renderAcc();
 }
@@ -1091,11 +1119,25 @@ async function accLoad() {
   try {
     const r = await rpc('hb_load', { p_token: account.token });
     const b = r.save || {};
-    if (LS.getItem(ACC_DIRTY) === '1' && (save._t || 0) > (b.t || 0)) { await accPush(); return; }
+    if (LS.getItem(ACC_DIRTY) === '1' && (save._t || 0) > (b.t || 0)) { await accPush(); applyGifts(r.gifts); return; }
     if (b.save) applyCloud(b); else await accPush();
-    accState = 'ok';
+    accState = 'ok'; applyGifts(r.gifts);
   } catch (e) { if (e.code === 'NO_SESSION') { accDrop(); floatMsg('👤 ' + ACC_ERR.NO_SESSION); } else accState = 'offline'; }
   renderAcc();
+}
+// Geschenke vom Admin (Münzen, Flugtiere) kommen beim Laden/Speichern mit
+function applyGifts(g) {
+  if (!Array.isArray(g) || !g.length) return;
+  let c = 0; const nb = [];
+  for (const x of g) {
+    c += Math.round(Number(x && x.coins) || 0);
+    for (const id of ((x && x.birds) || [])) if (BIRDS.some(b => b.id === id) && !save.birds.includes(id)) { save.birds.push(id); nb.push(id); }
+  }
+  save.coins = Math.max(0, (save.coins || 0) + c); persist(); refreshAfterSync();
+  const parts = [];
+  if (c) parts.push((c > 0 ? '+' : '') + fmt(c) + ' Münzen');
+  if (nb.length) parts.push(nb.map(id => BIRDS.find(b => b.id === id).name).join(', '));
+  if (parts.length) floatMsg('🎁 Vom Admin: ' + parts.join(' · '));
 }
 function accDrop() { account = null; LS.removeItem(ACC_KEY); LS.removeItem(ACC_DIRTY); accState = 'gast'; }
 async function accSubmit(ev) {
@@ -2225,6 +2267,128 @@ $('shopBack').addEventListener('click', () => { $('shopPanel').classList.add('hi
 $('scoreBtn').addEventListener('click', () => { $('menuPanel').classList.add('hidden'); $('scorePanel').classList.remove('hidden'); renderScores(); loadOnlineTop(); });
 $('howBtn').addEventListener('click', () => { $('menuPanel').classList.add('hidden'); $('howPanel').classList.remove('hidden'); });
 document.querySelectorAll('.backMenu').forEach(b => b.addEventListener('click', () => { $('scorePanel').classList.add('hidden'); $('howPanel').classList.add('hidden'); $('menuPanel').classList.remove('hidden'); }));
+/* ================= Alle Spieler + Admin ================= */
+// Liste für alle (hb_players). Admin (hb_admin_*) mit eigenem Passwort: Münzen geben/abziehen, Flugtiere freischalten.
+const ADM_KEY = 'highbird_admin';
+let players = null, plState = '', adminPw = null, admSel = null;
+try { adminPw = sessionStorage.getItem(ADM_KEY) || null; } catch (e) { }
+const ADM_ERR = { BAD_ADMIN: 'Admin-Passwort stimmt nicht', LOCKED: 'Zu viele Fehlversuche – in 15 Minuten nochmal', SETUP: 'Datenbank noch nicht eingerichtet (SQL fehlt)', NO_USER: 'Diesen Spieler gibt es nicht', BAD_GIFT: 'Gib Münzen ein oder wähle ein Flugtier', BAD_PASS: 'Neues Passwort: mindestens 8 Zeichen', OFFLINE: 'Keine Verbindung', HTTP: 'Server-Fehler' };
+const admErr = e => ADM_ERR[e.code] || ADM_ERR[e.message] || ('Fehler: ' + e.message);
+function ago(ts) {
+  if (!ts) return '–';
+  const d = new Date(ts), m = Math.round((Date.now() - d) / 60000);
+  if (m < 2) return 'gerade eben'; if (m < 60) return 'vor ' + m + ' Min.';
+  const h = Math.round(m / 60); if (h < 24) return 'vor ' + h + ' Std.';
+  const t = Math.round(h / 24); if (t < 8) return 'vor ' + t + (t === 1 ? ' Tag' : ' Tagen');
+  return d.toLocaleDateString('de-CH');
+}
+const dateCH = ts => ts ? new Date(ts).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
+async function loadPlayers() {
+  plState = 'lädt'; renderPlayers();
+  try {
+    const r = adminPw ? await rpc('hb_admin_players', { p_pass: adminPw }) : await rpc('hb_players', {});
+    players = (r && r.players) || []; plState = 'ok';
+  } catch (e) {
+    if (adminPw && (e.code === 'BAD_ADMIN' || e.code === 'LOCKED')) { admOut(); floatMsg('🔒 ' + admErr(e)); return loadPlayers(); }
+    plState = e.code === 'SETUP' ? 'setup' : 'fehler';
+  }
+  renderPlayers();
+}
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function renderPlayers() {
+  const box = $('plList'), note = $('plNote'); box.innerHTML = '';
+  note.classList.remove('err');
+  note.textContent = plState === 'lädt' && !players ? 'Lädt …' : plState === 'setup' ? 'Die Spielerliste wird gerade eingerichtet – bald verfügbar.' : plState === 'fehler' ? '📡 Nicht erreichbar – bist du online?' :
+    players ? players.length + (players.length === 1 ? ' Spieler mit Konto' : ' Spieler mit Konto') + (adminPw ? ' · 🔓 Admin aktiv – tippe auf einen Spieler' : '') : '';
+  $('admBtn').textContent = adminPw ? '🔓 Admin abmelden' : '🔒 Admin';
+  renderAdmBox();
+  if (!players) return;
+  if (!players.length) { box.appendChild(el('div', 'si', 'Noch keine Konten – erstelle eins über 👤 im Menü')); return; }
+  players.forEach((p, i) => {
+    const row = el('div', 'pl' + (adminPw ? ' click' : '') + (adminPw && admSel === p.username ? ' sel' : ''));
+    const ci = charInfo({ bird: p.bird || 'swallow', skin: p.skin, wear: p.wear });
+    if (ci) row.appendChild(charImg(ci)); else row.appendChild(el('span', 'chr', '?'));
+    const m = el('div', 'pm'), nm = el('b', null, (i + 1) + '. ' + maskName(p.username));
+    const lt = el('span', 'lvtag' + (p.l2done ? ' gold' : p.l2 ? ' l2' : ''), p.l2done ? '🏆 L2 geschafft' : p.l2 ? '🌑 Level 2' : '☀️ Level 1');
+    nm.appendChild(lt); m.appendChild(nm);
+    m.appendChild(el('small', null, (ci ? ci.def.name : '–') + (adminPw && p.coins != null ? ' · 🪙 ' + fmt(p.coins) + ' · ' + (p.birds || []).length + ' Tiere' : '')));
+    m.appendChild(el('small', null, 'Dabei seit ' + dateCH(p.created_at) + ' · ' + fmt(p.logins || 0) + '× angemeldet · zuletzt ' + ago(p.last_login) + (p.last_active ? ' · aktiv ' + ago(p.last_active) : '')));
+    const r = el('div', 'pr', '🏆 ' + fmt(p.l1best || 0) + ' m');
+    r.appendChild(el('small', null, p.l2 ? '🌑 ' + fmt(p.l2best || 0) + ' m' : 'Rekord L1'));
+    row.append(m, r);
+    if (adminPw) row.addEventListener('click', () => { admSel = admSel === p.username ? null : p.username; renderPlayers(); $('playersPanel').scrollTop = 0; $('admBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    box.appendChild(row);
+  });
+}
+function renderAdmBox() {
+  const box = $('admBox'); box.innerHTML = '';
+  if (admSel === '_login') {
+    const f = el('form', 'admLogin');
+    const i = el('input'); i.type = 'password'; i.placeholder = 'Admin-Passwort'; i.maxLength = 72; i.autocomplete = 'current-password';
+    const b = el('button', 'btn2', 'Anmelden'); b.type = 'submit'; b.style.margin = '0';
+    f.append(i, b); box.appendChild(f);
+    const n = el('div', 'accNote'); box.appendChild(n);
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault(); n.textContent = 'Prüfe …'; n.classList.remove('err');
+      try { const r = await rpc('hb_admin_players', { p_pass: i.value }); adminPw = i.value; try { sessionStorage.setItem(ADM_KEY, adminPw); } catch (e) { } players = r.players || []; plState = 'ok'; admSel = null; renderPlayers(); floatMsg('🔓 Admin aktiv'); }
+      catch (e) { n.textContent = admErr(e); n.classList.add('err'); }
+    });
+    setTimeout(() => i.focus(), 50); return;
+  }
+  if (!adminPw) return;
+  if (admSel === '_pw') {
+    const d = el('div', 'adm'); d.appendChild(el('h4', null, '🔑 Admin-Passwort ändern'));
+    const r = el('div', 'row2'), i = el('input'); i.type = 'password'; i.placeholder = 'Neues Passwort'; i.maxLength = 72; i.style.width = '180px';
+    const b = el('button', 'go', 'Speichern'), x = el('button', null, 'Abbrechen'); r.append(i, b, x); d.appendChild(r);
+    const n = el('div', 'accNote'); d.appendChild(n); box.appendChild(d);
+    x.onclick = () => { admSel = null; renderAdmBox(); };
+    b.onclick = async () => {
+      try { await rpc('hb_admin_set_password', { p_old: adminPw, p_new: i.value }); adminPw = i.value; try { sessionStorage.setItem(ADM_KEY, adminPw); } catch (e) { } admSel = null; renderAdmBox(); floatMsg('🔑 Admin-Passwort geändert'); }
+      catch (e) { n.textContent = admErr(e); n.classList.add('err'); }
+    };
+    return;
+  }
+  const p = players && players.find(q => q.username === admSel);
+  if (!p) {
+    const d = el('div', 'adm'); d.appendChild(el('div', null, '👆 Tippe auf einen Spieler, um ihm Münzen zu geben oder Flugtiere freizuschalten.'));
+    const k = el('button', null, '🔑 Admin-Passwort ändern'); k.style.marginTop = '6px'; k.onclick = () => { admSel = '_pw'; renderAdmBox(); }; d.appendChild(k);
+    box.appendChild(d); return;
+  }
+  const d = el('div', 'adm'); d.appendChild(el('h4', null, '🎁 Geschenk an ' + p.username + ' · hat 🪙 ' + fmt(p.coins || 0)));
+  const r1 = el('div', 'row2'); r1.appendChild(el('span', null, 'Münzen:'));
+  const ci = el('input'); ci.type = 'number'; ci.inputMode = 'numeric'; ci.placeholder = 'z. B. 500'; ci.min = -1000000; ci.max = 1000000;
+  r1.appendChild(ci);
+  [100, 500, 1000, 5000].forEach(v => { const b = el('button', null, '+' + fmt(v)); b.onclick = () => { ci.value = (Number(ci.value) || 0) + v; }; r1.appendChild(b); });
+  d.appendChild(r1);
+  d.appendChild(el('div', null, 'Flugtiere freischalten:'));
+  const pick = el('div', 'birdpick'), own = p.birds || [];
+  BIRDS.forEach(b => {
+    const l = el('label', own.includes(b.id) ? 'own' : ''), c = el('input'); c.type = 'checkbox'; c.value = b.id;
+    if (own.includes(b.id)) { c.checked = true; c.disabled = true; }
+    l.append(c, document.createTextNode(b.name)); pick.appendChild(l);
+  });
+  d.appendChild(pick);
+  if (p.gifts && p.gifts.length) d.appendChild(el('div', 'accNote', '⏳ ' + p.gifts.length + ' Geschenk(e) warten noch – kommen an, sobald ' + p.username + ' das Spiel öffnet.'));
+  const r2 = el('div', 'row2'), go = el('button', 'go', '🎁 Senden'), cancel = el('button', null, 'Schliessen');
+  r2.append(go, cancel); d.appendChild(r2);
+  const n = el('div', 'accNote'); d.appendChild(n); box.appendChild(d);
+  cancel.onclick = () => { admSel = null; renderPlayers(); };
+  go.onclick = async () => {
+    const coins = Math.round(Number(ci.value) || 0), birds = [...pick.querySelectorAll('input:checked:not(:disabled)')].map(c => c.value);
+    n.classList.remove('err'); n.textContent = 'Sende …'; go.disabled = true;
+    try {
+      await rpc('hb_admin_gift', { p_pass: adminPw, p_user: p.username, p_coins: coins, p_birds: birds });
+      floatMsg('🎁 Geschenk an ' + p.username + ' gesendet'); admSel = p.username; await loadPlayers();
+    } catch (e) { n.textContent = admErr(e); n.classList.add('err'); go.disabled = false; }
+  };
+}
+function admOut() { adminPw = null; admSel = null; try { sessionStorage.removeItem(ADM_KEY); } catch (e) { } }
+$('playersBtn').addEventListener('click', () => { $('menuPanel').classList.add('hidden'); $('playersPanel').classList.remove('hidden'); renderPlayers(); loadPlayers(); });
+$('plBack').addEventListener('click', () => { $('playersPanel').classList.add('hidden'); $('menuPanel').classList.remove('hidden'); if (admSel === '_login' || admSel === '_pw') admSel = null; });
+$('admBtn').addEventListener('click', () => {
+  if (adminPw) { admOut(); floatMsg('🔒 Admin abgemeldet'); loadPlayers(); return; }
+  admSel = admSel === '_login' ? null : '_login'; renderAdmBox();
+});
 // Menü-Vorschau: dein Flugtier mit Outfit, animiert
 const sc = $('showcase'), scg = sc.getContext('2d');
 function updateShowcase() {
