@@ -143,6 +143,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
 .ghinfo{font-size:12px;opacity:.8;margin-top:8px;cursor:pointer}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(10,14,30,.85);padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;z-index:50;pointer-events:none}
 #toast.show{opacity:1}
+.accBtn{background:rgba(120,220,170,.14);border:1px solid rgba(120,220,170,.45);color:#fff;border-radius:20px;padding:5px 12px;font-size:15px;font-weight:700;cursor:pointer;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.accBtn.guest{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3)}
+.accForm{display:flex;flex-direction:column;gap:10px;align-items:center;margin:14px auto 6px;max-width:320px}
+.accForm input{width:100%;box-sizing:border-box;font-size:17px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.3);background:rgba(10,14,30,.55);color:#fff;outline:none}
+.accForm input:focus{border-color:#ffd25a}.accForm input.hidden{display:none}
+.accNote{font-size:13px;opacity:.85;margin:8px auto;max-width:400px;line-height:1.4}.accNote.err{color:#ff9a8a;opacity:1}
+.accName{font-size:22px;margin:14px 0 4px}
+#accIn.hidden,#accOut.hidden{display:none}
 #scorePanel .scores{max-height:60vh;overflow-y:auto}
 #portraitHint{font-size:12px;opacity:.7;margin-top:6px;display:none}
 /* Handy quer: kompakter HUD, mehr Sicht aufs Spiel */
@@ -201,7 +209,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
 
 <div id="overlay">
   <div class="panel" id="menuPanel">
-    <div class="mtop"><div class="coinbal" id="menuCoins">🪙 0</div><div class="coinbal best" id="menuBest">🏆 0</div><div class="sndbtns"><button class="musToggle" aria-label="Musik">🎵</button><button class="sfxToggle" aria-label="Effekte">🔊</button></div></div>
+    <div class="mtop"><div class="coinbal" id="menuCoins">🪙 0</div><div class="coinbal best" id="menuBest">🏆 0</div><button class="accBtn" id="accBtn">👤 Gast</button><div class="sndbtns"><button class="musToggle" aria-label="Musik">🎵</button><button class="sfxToggle" aria-label="Effekte">🔊</button></div></div>
     <div class="mgrid">
       <div class="mleft">
         <div class="logo shine">High<span>Bird</span></div>
@@ -269,6 +277,26 @@ html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;font-family:
     <div class="tabs"><button class="tab on" id="tab_birds">🦅 Flugtiere</button><button class="tab" id="tab_clothes">👕 Kleidung</button><button class="tab" id="tab_skins">🎨 Farben</button><button class="tab" id="tab_talents">⚡ Talente</button></div>
     <div class="grid" id="shopGrid"></div>
     <button class="btn" id="shopBack">Zurück</button>
+  </div>
+
+  <div class="panel hidden" id="accPanel">
+    <div class="logo" style="font-size:34px">Konto</div>
+    <div id="accOut">
+      <div class="tabs"><button class="tab on" id="accTabIn">🔑 Einloggen</button><button class="tab" id="accTabReg">✨ Konto erstellen</button></div>
+      <form class="accForm" id="accForm" autocomplete="on">
+        <input id="accUser" name="username" maxlength="12" placeholder="Spielername" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <input id="accPass" name="password" type="password" maxlength="72" placeholder="Passwort" autocomplete="current-password">
+        <input id="accPass2" type="password" maxlength="72" placeholder="Passwort wiederholen" autocomplete="new-password" class="hidden">
+        <button class="btn" id="accGo" type="submit">Einloggen</button>
+      </form>
+      <div class="accNote" id="accNote"></div>
+    </div>
+    <div id="accIn" class="hidden">
+      <div class="accName">👤 <b id="accNameShow"></b></div>
+      <div class="accNote" id="accSync"></div>
+      <button class="btn2" id="accSyncBtn">☁️ Jetzt speichern</button><button class="btn2" id="accLogout">Abmelden</button>
+    </div>
+    <button class="btn2" id="accBack">Zurück</button>
   </div>
 
   <div class="panel hidden" id="pausePanel">
@@ -706,13 +734,14 @@ const TALENT_USES = 2; // Einsätze pro Kauf
 const tLeft = id => (save.tuses && save.tuses[id]) || 0;
 const curTalent = () => (tLeft(save.talent) > 0 && TALENTS.find(t => t.id === save.talent)) || null;
 const SAVE_KEY = 'highbird_save_v1';
-function loadSave() {
+function loadSave() { let v = null; try { v = JSON.parse(LS.getItem(SAVE_KEY)); } catch (e) { } return normSave(v); }
+function normSave(v) {
   const def = { coins: 0, birds: ['swallow'], skins: ['natur'], bird: 'swallow', skin: 'natur', clothes: [], talents: [], tuses: {}, talent: null, l2: false, l2best: 0, wear: { cap: null, glasses: null, shirt: null, pants: null } };
-  try { const v = JSON.parse(LS.getItem(SAVE_KEY)); if (v) { const r = Object.assign(def, v); r.wear = Object.assign({ cap: null, glasses: null, shirt: null, pants: null }, v.wear || {}); r.clothes = v.clothes || []; r.talents = v.talents || []; if (!v.tuses) { r.tuses = {}; for (const id of r.talents) r.tuses[id] = TALENT_USES; } return r; } } catch (e) { }
+  try { if (v && typeof v === 'object') { const r = Object.assign(def, v); r.wear = Object.assign({ cap: null, glasses: null, shirt: null, pants: null }, v.wear || {}); r.clothes = v.clothes || []; r.talents = v.talents || []; if (!v.tuses) { r.tuses = {}; for (const id of r.talents) r.tuses[id] = TALENT_USES; } return r; } } catch (e) { }
   return def;
 }
 let save = loadSave();
-function persist() { try { LS.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } }
+function persist(noSync) { if (!noSync) save._t = Date.now(); try { LS.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { } if (!noSync) accDirty(); }
 const curBird = () => BIRDS.find(b => b.id === save.bird) || BIRDS[0];
 const curSkin = () => SKINS.find(b => b.id === save.skin) || SKINS[0];
 const curWear = () => { const w = {}; for (const [sl] of SLOTS) w[sl] = CLOTHES.find(c => c.id === save.wear[sl]) || null; return w; };
@@ -1009,6 +1038,133 @@ async function submitOnline(run, name) {
     loadOnlineTop();
   } catch (e) { floatMsg('Online-Eintrag fehlgeschlagen – bitte später nochmal'); }
 }
+/* ================= Konten: Spielstand in der Cloud ================= */
+// Konto = Spielername + Passwort (Supabase-Funktionen hb_*). Ohne Konto spielt man als Gast nur auf diesem Gerät.
+const ACC_KEY = 'highbird_acc', ACC_DIRTY = 'highbird_acc_dirty', L2KEY = 'highbird_scores_l2';
+var account = null; try { account = JSON.parse(LS.getItem(ACC_KEY)); if (!account || !account.token) account = null; } catch (e) { account = null; }
+let accState = account ? 'lädt' : 'gast', accTimer = null, accBusy = false, accMode = 'in';
+const ACC_ERR = { BAD_NAME: 'Name: 3–12 Zeichen, nur Buchstaben, Zahlen, _ und -', BAD_PASS: 'Passwort: mindestens 6 Zeichen', NAME_TAKEN: 'Diesen Namen gibt es schon – wähle einen anderen oder logge dich ein', BAD_LOGIN: 'Name oder Passwort stimmt nicht', LOCKED: 'Zu viele Fehlversuche – bitte in 10 Minuten nochmal', NO_SESSION: 'Du wurdest abgemeldet – bitte neu einloggen', OFFLINE: 'Keine Verbindung – bitte später nochmal' };
+async function rpc(fn, args) {
+  if (!isOnline()) { const e = new Error('OFFLINE'); e.code = 'OFFLINE'; throw e; }
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 10000);
+  let r;
+  try { r = await fetch(ONLINE.url.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: ONLINE.key, Authorization: 'Bearer ' + ONLINE.key, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: ctl.signal }); }
+  catch (e) { const x = new Error('OFFLINE'); x.code = 'OFFLINE'; throw x; }
+  finally { clearTimeout(tm); }
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { }
+  if (!r.ok) { const m = (j && j.message) || ('HTTP ' + r.status); const e = new Error(m); e.code = ACC_ERR[m] ? m : (r.status === 404 ? 'SETUP' : 'HTTP'); throw e; }
+  if (j && j.error) { const e = new Error(j.error); e.code = j.error; throw e; }
+  return j;
+}
+const readList = k => { try { return JSON.parse(LS.getItem(k)) || []; } catch (e) { return []; } };
+function packCloud() { return { v: 1, t: save._t || Date.now(), save, s1: readList(SKEY).slice(0, 30), s2: readList(L2KEY).slice(0, 30) }; }
+function mergeLists(a, b) { const l = [...(a || []), ...(b || [])].sort((x, y) => y.pts - x.pts); return bestPerName(l).slice(0, 30); }
+function hasProgress(s) { return s.coins > 0 || s.birds.length > 1 || s.skins.length > 1 || s.clothes.length > 0 || s.talents.length > 0 || s.l2; }
+// Gast-Fortschritt in ein bestehendes Konto übernehmen: alles Freigeschaltete zusammen, Münzen addiert
+function mergeSaves(c, g) {
+  const u = (a, b) => [...new Set([...(a || []), ...(b || [])])];
+  const r = normSave(c);
+  r.coins = (c.coins || 0) + (g.coins || 0);
+  r.birds = u(r.birds, g.birds); r.skins = u(r.skins, g.skins); r.clothes = u(r.clothes, g.clothes); r.talents = u(r.talents, g.talents);
+  for (const id in (g.tuses || {})) r.tuses[id] = Math.max(r.tuses[id] || 0, g.tuses[id]);
+  r.l2 = !!(r.l2 || g.l2); r.l2best = Math.max(r.l2best || 0, g.l2best || 0);
+  return r;
+}
+function applyCloud(b) {
+  save = normSave(b && b.save); save._t = (b && b.t) || save._t || 0; persist(true);
+  try { LS.setItem(SKEY, JSON.stringify((b && b.s1) || [])); LS.setItem(L2KEY, JSON.stringify((b && b.s2) || [])); } catch (e) { }
+  refreshAfterSync();
+}
+function refreshAfterSync() { try { showCoins(); updateShowcase(); renderScores(); if (!$('shopPanel').classList.contains('hidden')) renderShop(); } catch (e) { } renderAcc(); }
+function accDirty() { if (!account) return; LS.setItem(ACC_DIRTY, '1'); clearTimeout(accTimer); accTimer = setTimeout(accPush, 1500); }
+async function accPush() {
+  if (!account || accBusy) { if (account) { clearTimeout(accTimer); accTimer = setTimeout(accPush, 1500); } return; }
+  accBusy = true; accState = 'sync'; renderAcc();
+  try { await rpc('hb_save', { p_token: account.token, p_save: packCloud() }); LS.removeItem(ACC_DIRTY); accState = 'ok'; }
+  catch (e) { if (e.code === 'NO_SESSION') { accDrop(); floatMsg('👤 ' + ACC_ERR.NO_SESSION); } else accState = 'offline'; }
+  accBusy = false; renderAcc();
+}
+// Beim Start: Cloud-Stand holen; neuere ungespeicherte Änderungen auf diesem Gerät gewinnen
+async function accLoad() {
+  if (!account) return;
+  accState = 'lädt'; renderAcc();
+  try {
+    const r = await rpc('hb_load', { p_token: account.token });
+    const b = r.save || {};
+    if (LS.getItem(ACC_DIRTY) === '1' && (save._t || 0) > (b.t || 0)) { await accPush(); return; }
+    if (b.save) applyCloud(b); else await accPush();
+    accState = 'ok';
+  } catch (e) { if (e.code === 'NO_SESSION') { accDrop(); floatMsg('👤 ' + ACC_ERR.NO_SESSION); } else accState = 'offline'; }
+  renderAcc();
+}
+function accDrop() { account = null; LS.removeItem(ACC_KEY); LS.removeItem(ACC_DIRTY); accState = 'gast'; }
+async function accSubmit(ev) {
+  if (ev) ev.preventDefault();
+  if (accBusy) return;
+  const u = $('accUser').value.trim(), p = $('accPass').value, note = $('accNote');
+  const err = m => { note.textContent = m; note.classList.add('err'); };
+  if (!/^[A-Za-z0-9ÄÖÜäöüéèà_-]{3,12}$/.test(u)) return err(ACC_ERR.BAD_NAME);
+  if (p.length < 6) return err(ACC_ERR.BAD_PASS);
+  if (accMode === 'reg') {
+    if (p !== $('accPass2').value) return err('Die Passwörter sind nicht gleich');
+    if (isBadName(u)) return err('🚫 Dieser Name ist nicht erlaubt');
+  }
+  accBusy = true; $('accGo').disabled = true; note.classList.remove('err'); note.textContent = '⏳ Einen Moment …';
+  try {
+    if (accMode === 'reg') {
+      save._t = save._t || Date.now();
+      const r = await rpc('hb_register', { p_user: u, p_pass: p, p_save: packCloud() });
+      account = { user: r.username, token: r.token };
+      LS.setItem(ACC_KEY, JSON.stringify(account)); LS.removeItem(ACC_DIRTY);
+      floatMsg('🎉 Konto «' + r.username + '» erstellt – dein Spielstand ist jetzt online gesichert');
+    } else {
+      const r = await rpc('hb_login', { p_user: u, p_pass: p });
+      account = { user: r.username, token: r.token }; LS.setItem(ACC_KEY, JSON.stringify(account));
+      const b = r.save || {}, guest = save, gl1 = readList(SKEY), gl2 = readList(L2KEY);
+      if (!b.save) { accBusy = false; await accPush(); floatMsg('👤 Eingeloggt – dein Spielstand wurde ins Konto übernommen'); }
+      else {
+        applyCloud(b);
+        if (hasProgress(guest) || gl1.length || gl2.length) {
+          save = mergeSaves(b.save, guest);
+          LS.setItem(SKEY, JSON.stringify(mergeLists(b.s1, gl1))); LS.setItem(L2KEY, JSON.stringify(mergeLists(b.s2, gl2)));
+          persist(); refreshAfterSync();
+          floatMsg('👤 Willkommen zurück, ' + r.username + '! Dein Gast-Fortschritt wurde dazugezählt');
+        } else floatMsg('👤 Willkommen zurück, ' + r.username + '!');
+      }
+    }
+    LS.setItem('highbird_name', account.user);
+    accState = LS.getItem(ACC_DIRTY) === '1' ? 'sync' : 'ok';
+    $('accPass').value = ''; $('accPass2').value = ''; note.textContent = '';
+  } catch (e) {
+    err(e.code === 'SETUP' ? 'Konten sind auf dem Server noch nicht eingerichtet' : ACC_ERR[e.code] || 'Das hat nicht geklappt (' + e.message + ')');
+  }
+  accBusy = false; $('accGo').disabled = false; renderAcc();
+}
+async function accLogout() {
+  if (!account) return;
+  if (LS.getItem(ACC_DIRTY) === '1') { clearTimeout(accTimer); await accPush(); if (LS.getItem(ACC_DIRTY) === '1') { floatMsg('⚠️ Noch nicht alles gespeichert – bitte mit Internet nochmal versuchen'); return; } }
+  const t = account.token; accDrop(); rpc('hb_logout', { p_token: t }).catch(() => { });
+  // Gerät wird wieder zum frischen Gast; der Fortschritt bleibt im Konto
+  save = normSave(null); persist(true);
+  [SKEY, L2KEY, 'highbird_ghost', 'highbird_ghost_sel', 'highbird_name'].forEach(k => LS.removeItem(k)); ghostSel = null;
+  refreshAfterSync(); floatMsg('👋 Abgemeldet – dein Spielstand bleibt im Konto gespeichert');
+}
+function setAccMode(m) {
+  accMode = m; $('accTabIn').classList.toggle('on', m === 'in'); $('accTabReg').classList.toggle('on', m === 'reg');
+  $('accPass2').classList.toggle('hidden', m !== 'reg'); $('accGo').textContent = m === 'reg' ? '✨ Konto erstellen' : '🔑 Einloggen';
+  $('accPass').autocomplete = m === 'reg' ? 'new-password' : 'current-password';
+  const n = $('accNote'); n.classList.remove('err');
+  n.textContent = m === 'reg' ? 'Dein bisheriger Spielstand (Münzen, Flugtiere, Kleidung, Rekorde) wird ins neue Konto übernommen. Kein E-Mail nötig – merk dir dein Passwort gut.' : 'Mit deinem Konto ist dein Spielstand auf jedem Gerät gleich.';
+}
+function renderAcc() {
+  const b = $('accBtn'); if (!b) return;
+  b.textContent = account ? '👤 ' + account.user + (accState === 'offline' ? ' ⚠️' : accState === 'sync' || accState === 'lädt' ? ' ⏳' : '') : '👤 Gast · Einloggen';
+  b.classList.toggle('guest', !account);
+  $('accOut').classList.toggle('hidden', !!account); $('accIn').classList.toggle('hidden', !account);
+  if (account) { $('accNameShow').textContent = account.user; $('accSync').textContent = { ok: '☁️ Spielstand ist online gespeichert', sync: '⏳ Speichere …', 'lädt': '⏳ Lade Spielstand …', offline: '⚠️ Gerade offline – wird gespeichert, sobald du wieder Internet hast' }[accState] || ''; }
+}
+function openAcc() { $('menuPanel').classList.add('hidden'); $('accPanel').classList.remove('hidden'); if (!account) setAccMode(accMode); renderAcc(); }
+
 function floatMsg(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(floatMsg.tm); floatMsg.tm = setTimeout(() => e.classList.remove('show'), 2600); }
 
 // Geist: Position alle 6 Ticks (0,1 s) aufgezeichnet
@@ -1083,6 +1239,7 @@ function saveScore(name, pts, dist, zone, ch) {
   name = cleanName(name); if (!name || isBadName(name)) return;
   let sc = getScores(); sc.push({ name, pts, dist, zone, ...(ch || {}) }); sc.sort((a, b) => b.pts - a.pts); sc = bestPerName(sc);
   LS.setItem(skey(), JSON.stringify(sc.slice(0, 30))); LS.setItem('highbird_name', name);
+  save._t = Date.now(); persist(true); accDirty();
 }
 function bestPts() { const s = getScores(); return s.length ? s[0].pts : 0; }
 // Figur eines Eintrags (Flugtier + Skin + Kleidung) als Mini-Bild, zwischengespeichert
@@ -1904,7 +2061,7 @@ function showOver() {
   $('finalPts').textContent = pts.toLocaleString('de-CH') + ' Punkte';
   $('newRec').classList.toggle('hidden', !isRec);
   $('overStats').innerHTML = `<div><b>${dist.toLocaleString('de-CH')} m</b>Strecke</div><div><b>${ZONES[zmod(zi)].name}</b>${level === 2 ? 'Schattenreich · ' + Math.min(100, Math.floor(dist / 300)) + ' % bis zum Ziel' : 'Zone ' + (zi + 1)}</div><div><b>${perfects}</b>Perfekte Landungen</div><div><b>🪙 +${earned}</b>Münzen (${gemCount} gesammelt + ${distBonus} Streckenbonus)</div><div><b>${level === 2 ? '🌑 ' + fmt(save.l2best || 0) + ' m' : '🚀 ' + rocketsUsed}</b>${level === 2 ? 'Bester Flug im Schattenreich' : 'Raketen gezündet'}</div><div><b>🪙 ${fmt(save.coins)}</b>Kontostand</div>`;
-  $('nick').value = LS.getItem('highbird_name') || '';
+  $('nick').value = account ? account.user : (LS.getItem('highbird_name') || ''); $('nick').readOnly = !!account;
   { const b = $('saveBtn'); b.textContent = '💾 Rekord speichern'; b.classList.remove('done'); b.disabled = false; }
   renderScores();
   $('hud').classList.remove('on');
@@ -1936,7 +2093,7 @@ const up = () => { holding = false; };
 cv.addEventListener('pointerdown', down); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', up);
 cv.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
 window.addEventListener('keydown', e => {
-  if (e.target && e.target.id === 'nick') { if (e.code === 'Enter') saveRunManual(); return; }
+  if (e.target && e.target.tagName === 'INPUT') { if (e.target.id === 'nick' && e.code === 'Enter') saveRunManual(); return; }
   if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); if (state === 'play') holding = true; else if (!e.repeat && (state === 'menu' || state === 'over')) { if (state === 'over') saveRun(); startGame(); } }
   if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') useTalent();
   if (e.code === 'KeyP' || e.code === 'Escape') state === 'play' ? pause() : resume();
@@ -2135,6 +2292,18 @@ $('portraitOk').addEventListener('click', () => { document.body.classList.add('a
 // Hochkant gedreht während des Flugs: Pause, damit man nicht stirbt
 matchMedia('(orientation:portrait)').addEventListener('change', e => { if (e.matches && matchMedia('(pointer:coarse)').matches && !document.body.classList.contains('allowPortrait')) pause(); });
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+
+// Konto
+$('accBtn').addEventListener('click', e => { e.stopPropagation(); openAcc(); });
+$('accBack').addEventListener('click', () => { $('accPanel').classList.add('hidden'); $('menuPanel').classList.remove('hidden'); updateShowcase(); });
+$('accTabIn').addEventListener('click', () => setAccMode('in'));
+$('accTabReg').addEventListener('click', () => setAccMode('reg'));
+$('accForm').addEventListener('submit', accSubmit);
+$('accLogout').addEventListener('click', accLogout);
+$('accSyncBtn').addEventListener('click', () => { clearTimeout(accTimer); accPush(); });
+window.addEventListener('online', () => { if (account && (LS.getItem(ACC_DIRTY) === '1' || accState === 'offline')) accLoad(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && account && LS.getItem(ACC_DIRTY) === '1') { clearTimeout(accTimer); accPush(); } });
+setAccMode('in'); renderAcc(); accLoad();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 
